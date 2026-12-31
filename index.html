@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ゆずれない。</title>
+<meta name="description" content="見知らぬ誰かと二人きりで作業。先にスマホを触った方の負け。">
+<meta property="og:title" content="ゆずれない。">
+<meta property="og:description" content="見知らぬ誰かと二人きりで作業。先にスマホを触った方の負け。">
+<meta name="theme-color" content="#1d3b34">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231d3b34'/><path d='M8 18 16 7l8 11z' fill='%23f3c969'/><path d='M16 18v8M10 26h12' stroke='%23eef0e2' stroke-width='2'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="home">
+<header>
+  <dl>
+    <div><dt>勝利</dt><dd id="wins">0勝</dd><dd class="small" id="npc-wins"></dd></div>
+    <div><dt>これまでの作業時間</dt><dd id="total">0秒</dd><dd class="small" id="best"></dd></div>
+    <div><dt>称号</dt><dd id="rank">通りすがり</dd><dd class="small" id="next"></dd></div>
+  </dl>
+</header>
+<main>
+  <section id="home">
+    <h1>ゆずれない。</h1>
+    <p>見知らぬ誰かと、二人きりで作業します。<br>先に席を立った方の負けです。</p>
+    <button class="go" data-enter>Work with guy</button>
+    <p class="note">アプリの切り替え、タブを閉じる、画面ロックは強制退室。<br>勝っても席はそのまま。次の相手が来ます。</p>
+  </section>
+  <section id="room" hidden>
+    <p id="clock-label">待機している時間</p>
+    <p id="clock" role="timer" aria-live="off">00:00</p>
+    <p id="sub"></p>
+    <p id="line" aria-live="polite"></p>
+  </section>
+  <section id="result" hidden>
+    <h2 id="r-title"></h2>
+    <p id="r-why"></p>
+    <p id="r-time"></p>
+    <p id="r-wins"></p>
+    <button class="go" data-enter>Work with guy</button>
+  </section>
+</main>
+<div id="scene">
+  <svg viewBox="0 0 400 150" aria-hidden="true">
+    <defs>
+      <g id="desk"><path d="M84 96h98M92 96v44M174 96v44"/><path d="M150 96h20M160 96l8-34-20-14"/><path class="shade" d="M139 57l6-15 13 6-1 16z"/><path d="M106 94l14-3 14 3"/></g>
+      <g id="chair"><path d="M34 62l5 44h34M41 106v34M71 106v34"/></g>
+      <g id="person"><path class="body" d="M46 104c-2-24 4-42 18-46 12-2 18 8 17 22l-3 24z"/><circle class="body" cx="75" cy="42" r="14"/><path d="M70 104h22v35h9"/><path class="hand" d="M68 72l18 20 26-3 5-9"/></g>
+      <path id="glow" d="M137 58 98 96h70l-11-32z"/>
+    </defs>
+    <g class="me"><use href="#glow" class="glow"/><use href="#chair"/><use href="#person" class="who"/><use href="#desk"/></g>
+    <g transform="translate(400) scale(-1 1)"><g class="them"><use href="#glow" class="glow"/><use href="#chair"/><use href="#person" class="who"/><use href="#desk"/></g></g>
+    <path d="M0 140h400"/>
+  </svg>
+  <div class="names"><p><b>あなた</b></p><p><b id="opp">空席</b><span id="opp-sub"></span></p></div>
+</div>
+<footer>
+  <button id="quit">退室する</button>
+  <p id="sleep" hidden>この端末では自動ロックを防げません。設定で自動ロックを長めにしてください。</p>
+  <p id="about">20秒待っても誰も来なければ、NPCが座ります。記録はこのブラウザに保存されます。相手探しには公開の中継サーバーを使い、匿名の番号・勝利数・作業時間だけを送ります。</p>
+</footer>
+<div id="away" role="alert" hidden><p>戻ってきて。</p><p id="away-n">3</p><p>このままだと負けです。</p></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
