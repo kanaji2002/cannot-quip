@@ -2,7 +2,8 @@
 // サーバーを持たず、公開MQTTブローカーを中継に使う（相手にIPアドレスは渡らない）。
 // 片方が落ちても出会えるよう、全員が両方につなぐ。重複は通し番号で捨てる。
 export const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-const ROOT = 'cannot-quip/v2';
+// 手元での動作確認が、公開版の人とつながらないように分ける
+const ROOT = 'cannot-quip/v2' + (globalThis.location?.hostname === 'localhost' ? '-dev' : '');
 const SEEK_MS = 2500, OFFER_MS = 5000, BEAT_MS = 4000, GONE_MS = 30000, AWAY_MS = 5000;
 
 const enc = new TextEncoder(), dec = new TextDecoder();

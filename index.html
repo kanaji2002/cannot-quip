@@ -10,30 +10,34 @@
 <meta name="theme-color" content="#1d3b34">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231d3b34'/><path d='M8 18 16 7l8 11z' fill='%23f3c969'/><path d='M16 18v8M10 26h12' stroke='%23eef0e2' stroke-width='2'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Klee+One:wght@400;600&family=Mali:wght@400;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-view="home">
 <header>
+  <select id="lang"><option value="ja" lang="ja">日本語</option><option value="en" lang="en">English</option><option value="th" lang="th">ไทย</option></select>
   <dl>
-    <div><dt>勝利</dt><dd id="wins">0勝</dd><dd class="small" id="npc-wins"></dd></div>
-    <div><dt>これまでの作業時間</dt><dd id="total">0秒</dd><dd class="small" id="best"></dd></div>
-    <div><dt>称号</dt><dd id="rank">通りすがり</dd><dd class="small" id="next"></dd></div>
+    <div><dt data-t="winsHead">勝利</dt><dd id="wins">0勝</dd><dd class="small" id="npc-wins"></dd></div>
+    <div><dt data-t="totalHead">これまでの作業時間</dt><dd id="total">0秒</dd><dd class="small" id="best"></dd></div>
+    <div><dt data-t="rankHead">称号</dt><dd id="rank">通りすがり</dd><dd class="small" id="next"></dd></div>
   </dl>
 </header>
 <main>
   <section id="home">
-    <h1>ゆずれない。</h1>
-    <p>見知らぬ誰かと、二人きりで作業します。<br>先に席を立った方の負けです。</p>
+    <h1 data-t="title">ゆずれない。</h1>
+    <p data-t="desc">見知らぬ誰かと、二人きりで作業します。
+先に席を立った方の負けです。</p>
     <fieldset>
-      <legend>今日の目標</legend>
-      <label><input type="radio" name="goal" value="0"><span>なし</span></label>
-      <label><input type="radio" name="goal" value="25"><span>25分</span></label>
-      <label><input type="radio" name="goal" value="50"><span>50分</span></label>
-      <label><input type="radio" name="goal" value="90"><span>90分</span></label>
+      <legend data-t="goalHead">今日の目標</legend>
+      <label><input type="radio" name="goal" value="0"><span data-t="goalNone">なし</span></label>
+      <label><input type="radio" name="goal" value="25"><span data-min="25">25分</span></label>
+      <label><input type="radio" name="goal" value="50"><span data-min="50">50分</span></label>
+      <label><input type="radio" name="goal" value="90"><span data-min="90">90分</span></label>
     </fieldset>
     <button class="go" data-enter>Work with guy</button>
-    <p class="note">目標を達成すれば、退室しても負けません。<br>アプリの切り替え、タブを閉じる、画面ロックは強制退室。<br>50分ごとに、5分だけ休戦します。</p>
+    <p class="note" data-t="note">目標を達成すれば、退室しても負けません。
+アプリの切り替え、タブを閉じる、画面ロックは強制退室。
+50分ごとに、5分だけ休戦します。</p>
   </section>
   <section id="room" hidden>
     <p id="clock-label">待機している時間</p>
@@ -72,14 +76,14 @@
     <g transform="translate(400) scale(-1 1)"><g class="them"><use href="#glow" class="glow"/><use href="#chair"/><use href="#person" class="who"/><use href="#desk"/></g></g>
     <path d="M0 140h400"/>
   </svg>
-  <div class="names"><p><b>あなた</b></p><p><b id="opp">空席</b><span id="opp-sub"></span></p></div>
+  <div class="names"><p><b data-t="you">あなた</b></p><p><b id="opp">空席</b><span id="opp-sub"></span></p></div>
 </div>
 <footer>
-  <button id="quit">退室する</button>
-  <p id="sleep" hidden>この端末では自動ロックを防げません。設定で自動ロックを長めにしてください。</p>
-  <p id="about">20秒待っても誰も来なければ、NPCが座ります。記録はこのブラウザに保存されます。相手探しには公開の中継サーバーを使い、匿名の番号・勝利数・作業時間だけを送ります。</p>
+  <button id="quit" data-t="quit">退室する</button>
+  <p id="sleep" hidden data-t="sleep">この端末では自動ロックを防げません。設定で自動ロックを長めにしてください。</p>
+  <p id="about" data-t="about">20秒待っても誰も来なければ、NPCが座ります。記録はこのブラウザに保存されます。相手探しには公開の中継サーバーを使い、匿名の番号・勝利数・作業時間だけを送ります。</p>
 </footer>
-<div id="away" role="alert" hidden><p>戻ってきて。</p><p id="away-n">3</p><p>このままだと負けです。</p></div>
+<div id="away" role="alert" hidden><p data-t="awayTop">戻ってきて。</p><p id="away-n">3</p><p data-t="awayBottom">このままだと負けです。</p></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,24 +1,10 @@
 import { Matcher } from './net.js';
+import { LANGS } from './i18n.js';
 
 const NPC_AFTER = 20000;  // この時間だれも来なければNPCが座る
 const GRACE = 3000;       // 通知などで一瞬隠れただけなら許す
 const WORK = 50 * 60000, BREAK = 5 * 60000; // 50分ごとに5分休戦
-const WORDS = ['ごはん', '寝ます', 'トイレ', '電車に乗ります', '授業です', 'バイトです', '電池切れ', '参りました', 'また明日'];
-const RANKS = [[0, '通りすがり'], [10, '席についた人'], [60, '集中見習い'], [180, '自習室の常連'], [300, '静かな努力家'],
-  [600, 'ゆずらない人'], [1500, '席の主'], [3000, '机と一体化した者'], [6000, 'スマホを忘れた者'], [18000, '時間そのもの']];
-const NPCS = ['締切前の大学生', '図書館の主', '朝型の受験生', '無口な院生', '資格勉強中の会社員'];
-
-const LINES = {
-  human: ['まだ、二人きりです。', 'お互い、ゆずりません。', '負けたくない。', '本当に作業している？', '相手もきっと、同じことを考えています。',
-    'スマホを見たら、負け。', '相手は、まだ座っています。', 'どこかの誰かが、いま一緒にがんばっています。', '先に立つのは、どっち。',
-    '名前も知らないのに、負けたくない。', '相手のペンの音が聞こえる気がする。', '通知は、あとで見ても消えません。'],
-  any: ['この画面を見ている場合ですか。', '手、止まっていませんか。', 'あと1ページだけ。', 'あと5分だけ。を、もう一度。', '静かです。いい調子です。',
-    '眠いのは、向こうも同じ。', '深呼吸。続けましょう。', '姿勢、くずれていませんか。', '水を飲むのは、負けに入りません。', 'いま立ったら、もったいない。',
-    'わからないところほど、進んでいる証拠。', '……。', '集中している人は、これを読んでいません。', 'SNSは逃げません。席は逃げます。'],
-  long: ['もう、意地です。', 'ここまで来たら、ゆずれない。', '今日のあなたは、手ごわい。', 'そろそろ、相手も限界のはず。', 'この時間は、ぜんぶあなたのもの。']
-};
-const MILES = [[5, '5分。まだ序の口です。'], [10, '10分。体が席になじんできました。'], [25, '25分。1ポモドーロ、突破。'], [50, '50分。授業ひとコマぶん。'],
-  [60, '1時間。もう、ただ者ではない。'], [90, '90分。大学の講義、完走。'], [120, '2時間。相手がかわいそうになってきました。'], [180, '3時間。少し歩いても、誰も責めません。']];
+const RANKS = [0, 10, 60, 180, 300, 600, 1500, 3000, 6000, 18000]; // 称号が変わる累計時間（分）
 
 const $ = id => document.getElementById(id);
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -28,9 +14,9 @@ const clock = ms => {
 };
 const words = ms => {
   const m = Math.floor(ms / 60000);
-  return m < 1 ? `${Math.floor(ms / 1000)}秒` : m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60 ? m % 60 + '分' : ''}`;
+  return m < 1 ? T.sec(Math.floor(ms / 1000)) : m < 60 ? T.min(m) : T.hour(Math.floor(m / 60), m % 60);
 };
-const rankOf = ms => RANKS.filter(r => ms >= r[0] * 60000).at(-1)[1];
+const rankOf = ms => T.ranks[RANKS.filter(r => ms >= r * 60000).length - 1];
 
 /* ---- 記録（このブラウザだけに保存） ---- */
 const KEY = 'cannot-quip', LIVE = 'cannot-quip-live';
@@ -45,6 +31,18 @@ const settle = (ms, lost) => {
 const crashed = load(LIVE);
 if (crashed && Date.now() - crashed.at > 10000) settle(crashed.ms, crashed.lost);
 
+/* ---- 言語 ---- */
+const LANG = 'cannot-quip-lang';
+let lang = [load(LANG), ...navigator.languages.map(l => l.slice(0, 2))].find(l => Object.hasOwn(LANGS, l)) || 'en', T = LANGS[lang];
+let showResult = () => drawOpp(); // 結果画面に出たら、その内容を描き直す関数に替わる
+function setLang(l) {
+  lang = l; T = LANGS[l];
+  document.documentElement.lang = l; document.title = T.title; $('lang').value = l; $('lang').ariaLabel = T.langLabel;
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = T[el.dataset.t];
+  for (const el of document.querySelectorAll('[data-min]')) el.textContent = T.min(+el.dataset.min);
+  showResult(); stats();
+}
+
 /* ---- 対局 ---- */
 let S = null, awayAt = 0, awayTimer, wake;
 const focus = (now = Date.now()) => S?.start ? Math.max(0, (S.breakAt || now) - S.start - S.breakMs) : 0;
@@ -57,43 +55,43 @@ function enter() {
   awayAt = 0;
   S.net = new Matcher({
     profile: () => ({ w: rec.wins, t: Math.floor((rec.total + focus()) / 1000), f: Math.floor(focus() / 1000), b: S?.breakEnd ? Math.max(0, Math.round((S.breakEnd - Date.now()) / 1000)) : 0 }),
-    onMatch: p => seat({ ...p, name: '見知らぬ誰か' }),
+    onMatch: p => seat({ ...p, name: T.stranger }),
     onUpdate: p => {
       Object.assign(S.opp, p); drawOpp();
       // 相手が休戦に入ったら、こちらも入る。同じ相手とは40分に1回まで
       if (p.b > 5 && !S.breakEnd && !(Date.now() - S.opp.breakAt < 2400000)) startBreak(p.b * 1000);
     },
-    onWord: k => WORDS[k] && say(`相手が「${WORDS[k]}」と言い残して席を立ちました。あなたの勝ち。`),
+    onWord: k => T.words[k] && say(T.sayWord(T.words[k])),
     onLeave: () => win(false),
-    onCancel: () => { S.opp = null; S.since = Date.now(); say('相手は、座る前に帰りました。'); drawOpp(); }
+    onCancel: () => { S.opp = null; S.since = Date.now(); say(T.sayCancel); drawOpp(); }
   });
-  view('room'); sky(0); say('誰かが来るのを待っています。'); drawOpp(); keepAwake(); tick();
+  view('room'); sky(0); say(T.sayWait); drawOpp(); keepAwake(); tick();
 }
 function seat(opp) {
   const swap = S.opp?.npc, now = Date.now();
   S.opp = opp; S.start ||= now;
-  say(opp.npc ? `${opp.name}（NPC）が入室しました。` : swap ? 'NPCが席をゆずり、見知らぬ誰かが入室しました。' : '見知らぬ誰かが入室しました。');
+  say(opp.npc ? T.sayNpc(opp.name) : swap ? T.saySwap : T.sayJoin);
   drawOpp();
 }
 function win(npc) {
   npc ? (S.npcWins++, rec.npcWins++) : (S.wins++, rec.wins++);
   save(KEY, rec);
   S.opp = null; S.since = Date.now();
-  say(npc ? `NPCが「${pick(WORDS)}」と言って席を立ちました。あなたの勝ち。` : '相手が席を立ちました。あなたの勝ち。'); drawOpp(); stats();
+  say(npc ? T.sayNpcWin(pick(T.words)) : T.sayWin); drawOpp(); stats();
 }
 function startBreak(ms) {
   const now = Date.now();
   S.breakAt = now; S.breakEnd = S.net.truce = now + ms;
   if (S.opp) { S.opp.breakAt = now; if (S.opp.npc) S.opp.until += ms; }
   S.net.tell('beat');
-  say('休戦です。いまだけは、スマホを見ても負けません。');
+  say(T.sayTruce);
 }
 function endBreak(now = Date.now()) {
   const end = S.breakEnd, late = now - end;
   if (late >= GRACE && (S.out || now - S.tick > 15000)) return finish('late', end);
   S.breakMs += end - S.breakAt; S.breakAt = S.breakEnd = 0; S.mark = focus(now); S.tick = now;
   if (!S.opp) S.since = now;
-  say('休戦、終わり。ここからまた、ゆずれません。');
+  say(T.sayTruceEnd);
   if (S.out) leaveView(end);
 }
 function finish(why, at = Date.now()) {
@@ -104,13 +102,20 @@ function finish(why, at = Date.now()) {
   wake?.release().catch(() => {}); wake = null;
   $('away').hidden = true;
   if (s.done) { rec.goals++; save(KEY, rec); }
-  $('r-title').textContent = s.done ? 'やりきりました。' : !s.start ? '退室しました。' : !lost ? '勝ち逃げ。' : why !== 'button' ? '強制退室。' : 'ゆずりました。';
-  $('r-why').textContent = s.done ? `目標の${s.goal}分を達成したので、負けはつきません。` : why === 'late' ? '休戦が終わっても戻りませんでした。' : why === 'away' ? '画面から離れたのを検知しました。' : !s.start ? '誰かが来る前に席を立ちました。'
-    : lost ? '先に席を立ったので、あなたの負けです。' : '相手がいないうちに席を立ったので、負けはつきません。';
+  const goals = rec.goals;
+  showResult = () => {
+    $('r-title').textContent = s.done ? T.rDone : !s.start ? T.rLeft : !lost ? T.rUnbeaten : why !== 'button' ? T.rForced : T.rLost;
+    $('r-why').textContent = s.done ? T.whyDone(s.goal) : why === 'late' ? T.whyLate : why === 'away' ? T.whyAway
+      : !s.start ? T.whyEarly : lost ? T.whyLost : T.whyUnbeaten;
+    $('r-wins').textContent = T.rWins(s.wins + s.npcWins, s.npcWins) + (s.done ? ` · ${T.rGoals(goals)}` : '');
+    $('opp').textContent = !s.opp ? T.empty : s.opp.npc ? T.npcs[s.opp.who] : T.stranger;
+    $('opp-sub').textContent = oppSub(s.opp);
+    drawWords();
+  };
   $('r-time').textContent = clock(ms);
-  $('r-wins').textContent = `今回 ${s.wins + s.npcWins}勝` + (s.npcWins ? `（うちNPC ${s.npcWins}勝）` : '') + (s.done ? `・目標達成 ${rec.goals}回目` : '');
   farewell(human ? s.net : null);
-  document.title = 'ゆずれない。';
+  showResult();
+  document.title = T.title;
   $('scene').classList.toggle('met', !!s.opp); stats(); view('result');
 }
 function tick() {
@@ -121,35 +126,38 @@ function tick() {
     if (now >= S.breakEnd) { endBreak(now); return; }
     S.tick = now;
     $('clock').textContent = clock(S.breakEnd - now + 999);
-    $('clock-label').textContent = '休戦中。再開まで';
-    $('sub').textContent = `ここまで ${words(focus())}`;
-    document.title = `休戦 ${clock(S.breakEnd - now + 999)} ゆずれない。`;
-    if (now > S.nextLine) say(pick(['水を飲みましょう。', '立って、伸びをしましょう。', '遠くを見て、目を休めましょう。', '相手も、いまは休んでいます。', '戻ってくるまでが休憩です。']));
+    $('clock-label').textContent = T.truce;
+    $('sub').textContent = T.soFar(words(focus()));
+    document.title = `${T.truceTitle} ${clock(S.breakEnd - now + 999)} ${T.title}`;
+    if (now > S.nextLine) say(pick(T.lines.truce));
     return;
   }
   // スリープなどで時計が飛んだら、飛ぶ前の時刻で退室
   if (now - S.tick > 15000) return finish('away', S.tick);
   S.tick = now;
-  if (!S.opp && now - S.since > NPC_AFTER) seat({ npc: true, name: pick(NPCS), until: now + (8 + 50 * Math.random() ** 2) * 60000, f: 0, from: now });
+  if (!S.opp && now - S.since > NPC_AFTER) {
+    const who = Math.floor(Math.random() * T.npcs.length);
+    seat({ npc: true, who, name: T.npcs[who], until: now + (8 + 50 * Math.random() ** 2) * 60000, f: 0 });
+  }
   if (S.opp?.npc && now > S.opp.until) win(true);
 
   const waiting = !S.start;
   $('clock').textContent = clock(waiting ? now - S.since : focus(now));
-  $('clock-label').textContent = waiting ? '待機している時間' : S.opp ? 'いっしょにいる時間' : '作業している時間';
-  $('sub').textContent = !waiting && !S.opp ? `次の相手を待っています ${clock(now - S.since)}` : !S.net.online ? '接続しています…'
-    : !S.goal ? '' : S.done ? `目標${S.goal}分、達成` : waiting ? `目標 ${S.goal}分` : `目標${S.goal}分まで あと ${clock(S.goal * 60000 - focus(now) + 999)}`;
-  document.title = `${clock(waiting ? now - S.since : focus(now))} ゆずれない。`;
+  $('clock-label').textContent = waiting ? T.waiting : S.opp ? T.together : T.working;
+  $('sub').textContent = !waiting && !S.opp ? T.nextWait(clock(now - S.since)) : !S.net.online ? T.connecting
+    : !S.goal ? '' : S.done ? T.goalDone(S.goal) : waiting ? T.goal(S.goal) : T.goalLeft(S.goal, clock(S.goal * 60000 - focus(now) + 999));
+  document.title = `${clock(waiting ? now - S.since : focus(now))} ${T.title}`;
   if (S.start) {
-    const min = focus(now) / 60000, m = MILES.filter(x => min >= x[0]).at(-1);
-    if (m && m[0] > S.mile) { S.mile = m[0]; say(m[1]); }
+    const min = focus(now) / 60000, m = Object.keys(T.miles).map(Number).filter(x => min >= x).at(-1);
+    if (m > S.mile) { S.mile = m; say(T.miles[m]); }
     if (now - S.saved > 2000) { S.saved = now; save(LIVE, { ms: focus(now), lost: !!S.opp && !S.done, at: now }); stats(); sky(min); }
-    if (S.goal && !S.done && min >= S.goal) { S.done = true; say(`目標の${S.goal}分を達成。もう、いつ退室しても負けません。`); }
+    if (S.goal && !S.done && min >= S.goal) { S.done = true; say(T.sayGoal(S.goal)); }
     if (focus(now) - S.mark >= WORK) return startBreak(BREAK);
   }
   if (now > S.nextLine) {
-    if (!S.opp) say(pick(S.start ? ['静かになりました。続けましょう。', '席は、あたためておきましょう。'] : ['まだ、誰もいません。', '椅子がひとつ、空いています。', '先に始めていても、いいんですよ。']));
+    if (!S.opp) say(pick(S.start ? T.lines.alone : T.lines.before));
     else {
-      const pool = [...LINES.any, ...(S.opp.npc ? ['お互い、ゆずりません。', '負けたくない。', 'まだ、二人きりです。', '本当に作業している？'] : LINES.human), ...(focus(now) > 1500000 ? LINES.long : [])];
+      const pool = [...T.lines.any, ...(S.opp.npc ? T.lines.human.slice(0, 4) : T.lines.human), ...(focus(now) > 1500000 ? T.lines.long : [])];
       say(pick(pool.filter(l => l !== S.last)));
     }
   }
@@ -172,7 +180,7 @@ function backView() {
   if (!awayAt) { keepAwake(); return; }
   if (Date.now() - awayAt >= GRACE) return finish('away', awayAt);
   clearTimeout(awayTimer); awayAt = 0; S.tick = Date.now(); S.net.resume();
-  $('away').hidden = true; say('いま、離れようとしましたね。'); keepAwake();
+  $('away').hidden = true; say(T.sayBack); keepAwake();
 }
 document.addEventListener('visibilitychange', () => document.hidden ? leaveView() : backView());
 addEventListener('blur', () => leaveView());   // PCで別アプリに切り替えたとき（ウィンドウは見えたまま）
@@ -192,24 +200,29 @@ function say(text) {
   const el = $('line'); el.textContent = text; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   S.last = text; S.nextLine = Date.now() + (focus() < 120000 ? 12000 : 30000) + Math.random() * 15000;
 }
+const oppSub = o => !o ? '' : o.npc ? 'NPC' : T.oppSub(rankOf(o.t * 1000), o.w, words(o.f * 1000));
 function drawOpp() {
   const o = S?.opp;
   $('scene').classList.toggle('met', !!o);
-  $('opp').textContent = o ? o.name : '空席';
-  $('opp-sub').textContent = !o ? '' : o.npc ? 'NPC' : `${rankOf(o.t * 1000)}・${o.w}勝\n今回 ${words(o.f * 1000)}`;
+  $('opp').textContent = o ? o.name : T.empty;
+  $('opp-sub').textContent = oppSub(o);
 }
 // 負けた側が、定型文をひとつだけ残せる（自由入力はなし）
+let bye = null;
 function farewell(net) {
+  const mine = bye = net && { net, sent: -1 };
   $('farewell').hidden = !net;
-  if (!net) return;
-  $('fw-label').textContent = '相手に一言だけ残せます（1分以内）';
-  $('words').replaceChildren(...WORDS.map((w, k) => {
+  if (net) setTimeout(() => { if (bye === mine && mine.sent < 0) $('farewell').hidden = true; }, 58000);
+}
+function drawWords() {
+  if (!bye) return;
+  $('fw-label').textContent = bye.sent < 0 ? T.fwAsk : T.fwSent(T.words[bye.sent]);
+  $('words').replaceChildren(...(bye.sent < 0 ? T.words : []).map((w, k) => {
     const b = document.createElement('button');
     b.textContent = w;
-    b.onclick = () => { net.word(k); $('words').replaceChildren(); $('fw-label').textContent = `「${w}」と残しました。`; };
+    b.onclick = () => { bye.net.word(k); bye.sent = k; drawWords(); };
     return b;
   }));
-  setTimeout(() => { if ($('words').childElementCount && !S) $('farewell').hidden = true; }, 58000);
 }
 
 // 窓の外。作業した分だけ、夕方から朝へ進む
@@ -229,13 +242,13 @@ function sky(min) {
 }
 
 function stats() {
-  const total = rec.total + focus(), next = RANKS.find(r => total < r[0] * 60000);
-  $('wins').textContent = `${rec.wins}勝`;
-  $('npc-wins').textContent = `NPC ${rec.npcWins}勝・${rec.losses}敗`;
+  const total = rec.total + focus(), next = RANKS.find(r => total < r * 60000);
+  $('wins').textContent = T.wins(rec.wins);
+  $('npc-wins').textContent = T.npcWins(rec.npcWins, rec.losses);
   $('total').textContent = words(total);
-  $('best').textContent = `最長 ${words(Math.max(rec.best, focus()))}`;
+  $('best').textContent = T.best(words(Math.max(rec.best, focus())));
   $('rank').textContent = rankOf(total);
-  $('next').textContent = next ? `次まで ${words(Math.ceil((next[0] * 60000 - total) / 60000) * 60000)}` : '最高位';
+  $('next').textContent = next ? T.next(words(Math.ceil((next * 60000 - total) / 60000) * 60000)) : T.top;
 }
 for (const b of document.querySelectorAll('[data-enter]')) b.onclick = enter;
 $('quit').onclick = () => finish('button');
@@ -243,4 +256,5 @@ for (const r of document.getElementsByName('goal')) {
   r.checked = +r.value === rec.goal;
   r.onchange = () => { rec.goal = +r.value; save(KEY, rec); };
 }
-stats(); sky(0); view('home');
+$('lang').onchange = e => { save(LANG, e.target.value); setLang(e.target.value); };
+setLang(lang); sky(0); view('home');
