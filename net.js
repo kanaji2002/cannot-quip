@@ -2,7 +2,7 @@
 // サーバーを持たず、公開MQTTブローカーを中継に使う（相手にIPアドレスは渡らない）。
 // 片方が落ちても出会えるよう、全員が両方につなぐ。重複は通し番号で捨てる。
 export const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
-const ROOT = 'cannot-quip/v1';
+const ROOT = 'cannot-quip/v2';
 const SEEK_MS = 2500, OFFER_MS = 5000, BEAT_MS = 4000, GONE_MS = 30000, AWAY_MS = 5000;
 
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -71,9 +71,11 @@ class Mqtt {
 const num = (v, max) => Number.isFinite(v) ? Math.min(Math.max(0, Math.floor(v)), max) : 0;
 
 export class Matcher {
-  /** profile(): {w: 対人勝利数, t: 累計秒, f: 今回の秒} */
-  constructor({ profile, onMatch, onUpdate, onLeave, onCancel }) {
-    Object.assign(this, { profile, onMatch, onUpdate, onLeave, onCancel });
+  /** profile(): {w: 対人勝利数, t: 累計秒, f: 今回の秒, b: 休戦の残り秒} */
+  constructor({ profile, onMatch, onUpdate, onLeave, onCancel, onWord }) {
+    Object.assign(this, { profile, onMatch, onUpdate, onLeave, onCancel, onWord });
+    this.truce = 0;   // この時刻までは休戦。離席を負けにせず、新しい相手も探さない
+    this.gone = null; // 直前に出ていった相手（退室の一言を受け取るため）
     this.id = rid(); this.seq = 0; this.peer = null; this.offer = null; this.paused = false;
     this.lastSeek = this.lastBeat = 0;
     const inbox = `${ROOT}/p/${this.id}`;
@@ -92,15 +94,19 @@ export class Matcher {
     if (this.paused) return;
     if (this.offer && now - this.offer.at > OFFER_MS) this.offer = null;
     if (!this.peer) {
+      if (now < this.truce) return;
       if (now - this.lastSeek > SEEK_MS) { this.lastSeek = now; this.send('lobby', { t: 'seek' }); }
       return;
     }
     if (now - this.lastBeat > BEAT_MS) { this.lastBeat = now; this.tell('beat'); }
-    if ((this.peer.away && now - this.peer.away > AWAY_MS) || now - this.peer.seen > GONE_MS) this.lost();
+    if (now < this.truce) return;
+    const since = t => now - Math.max(t, this.truce);
+    if ((this.peer.away && since(this.peer.away) > AWAY_MS) || since(this.peer.seen) > GONE_MS) this.lost();
     else if (!this.peer.confirmed && now - this.peer.since > 12000) this.lost();
   }
   lost() {
     const ok = this.peer.confirmed;
+    this.gone = this.peer;
     this.peer = null; this.offer = null;
     ok ? this.onLeave() : this.onCancel();
   }
@@ -112,21 +118,24 @@ export class Matcher {
     this.onMatch(p);
   }
   receive(direct, bytes) {
-    if (bytes.length > 600 || this.paused) return;
+    if (bytes.length > 600 || this.paused || this.stopped) return;
     let m; try { m = JSON.parse(dec.decode(bytes)); } catch { return; }
     if (!m || typeof m.id !== 'string' || !/^[0-9a-f]{20}$/.test(m.id) || m.id === this.id || !Number.isFinite(m.n)) return;
-    const p = { w: num(m.p?.w, 99999), t: num(m.p?.t, 1e8), f: num(m.p?.f, 1e6) };
+    const p = { w: num(m.p?.w, 99999), t: num(m.p?.t, 1e8), f: num(m.p?.f, 1e6), b: num(m.p?.b, 300) };
     if (!direct) {
       // idの小さい側だけが声をかける（同時に声をかけ合うのを防ぐ）
-      if (m.t === 'seek' && !this.peer && !this.offer && this.id < m.id) {
+      if (m.t === 'seek' && Date.now() >= this.truce && !this.peer && !this.offer && this.id < m.id) {
         this.offer = { id: m.id, room: rid(), at: Date.now() };
         this.send(`p/${m.id}`, { t: 'offer', room: this.offer.room });
       }
       return;
     }
     if (typeof m.room !== 'string' || m.room.length > 20) return;
-    if (m.t === 'offer') {
-      if (this.peer || this.offer) return;
+    if (m.t === 'word') {
+      const from = [this.peer, this.gone].find(x => x?.id === m.id && x.room === m.room);
+      if (from && !from.word && Number.isInteger(m.k)) { from.word = true; this.onWord(m.k); }
+    } else if (m.t === 'offer') {
+      if (this.peer || this.offer || Date.now() < this.truce) return;
       this.join(m.id, m.room, m.n, p, false);
       this.tell('accept');
     } else if (m.t === 'accept') {
@@ -140,9 +149,15 @@ export class Matcher {
   }
   pause() { this.tell('away'); this.paused = true; }
   resume() { this.paused = false; if (this.peer) this.peer.seen = Date.now(); this.lastBeat = Date.now(); this.tell('beat'); }
-  stop() {
-    this.tell('leave'); this.peer = null; clearInterval(this.timer);
-    const links = this.links;
-    setTimeout(() => links.forEach(l => l.close()), 300);
+  // 退室。一言を残せるよう、linger ミリ秒だけ回線を保つ
+  stop(linger = 300) {
+    this.tell('leave'); this.last = this.peer; this.peer = null; this.stopped = true;
+    clearInterval(this.timer);
+    setTimeout(() => this.links.forEach(l => l.close()), linger);
+  }
+  word(k) {
+    const { id, room } = this.last;
+    const go = () => this.online ? this.send(`p/${id}`, { t: 'word', room, k }) : this.links.some(l => !l.closed) && setTimeout(go, 500);
+    go();
   }
 }
